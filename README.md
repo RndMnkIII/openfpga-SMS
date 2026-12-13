@@ -25,6 +25,8 @@ Support for the [Analogizer adapter](https://github.com/RndMnkIII/Analogizer) (e
   enable the `SMS/Light Phaser SNAC` option. If disabled, the generic configuration settings
   for Analogizer will be used. Added SNAC support forn SEGA Genesis 3 and 6 buttons game controllers via the Pocket menu `Genesis SNAC` option. These options are all under `SEGA SNAC` menu.
 
+  Controller and light gun drawings, wiring and button mapping: [Analogizer.md](Analogizer.md).
+
   **Generic Analogizer configuration** relies on a file located at `\Assets\analogizer\common\analogizer.bin`.
   To generate this file, you can use the `Pupdate` core download and update utility or the [Analogizer Configurator](https://github.com/RndMnkIII/AnalogizerConfigurator/releases).
   
