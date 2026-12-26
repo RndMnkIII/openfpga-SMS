@@ -3,7 +3,7 @@
   "displayName": "Sega Master System / Game Gear / SG-1000",
   "description": "Sega Master System, Game Gear and SG-1000 for the Analogue Pocket. drizzt's port of the MiSTer SMS_MiSTer core, with Analogizer support.",
   "author": "RndMnkIII",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "license": "GPL-3.0-or-later",
   "repository": "https://github.com/RndMnkIII/openfpga-SMS",
   "keywords": [
