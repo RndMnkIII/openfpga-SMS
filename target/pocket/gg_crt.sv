@@ -150,18 +150,35 @@ module gg_crt #(
     wire [9:0]  first_tick = interlace ? 10'((10'd21 + ((10'd240 - {1'b0, img_h[9:1]}) >> 1)) << 1) : v_first;
     wire [11:0] tick_len = mode == M_240P ? 12'd3420 : mode == M_480I ? 12'd1707 : 12'd1710;
     reg  [19:0] t_first = 20'd0;
-    always @(posedge clk) t_first <= first_tick * tick_len;
-    wire [19:0] target = t_first - LAG;
+    reg  [19:0] target = 20'd0;
+    always @(posedge clk) begin
+        t_first <= first_tick * tick_len;
+        target  <= t_first - LAG;
+    end
 
+    // Measured on the first pixel of a source frame. The sums are far too long for one clock of
+    // clk_sys, so they are a pipeline: diff, then ahead, then late and err, and the result is
+    // taken three clocks after src_start (start_d[2]).
     // The frame being shown may itself be longer or shorter than FRAME (a correction): that part
     // of the error is already dealt with, so every frame can be measured.
-    wire signed [21:0] diff = $signed({2'b0, fcnt}) - $signed({2'b0, target})
-                              - ($signed({2'b0, period}) - $signed({2'b0, FRAME}));
+    reg signed [21:0] diff = 22'sd0;
+    reg  [19:0] ahead = 20'd0;           // 0 .. FRAME-1
+    reg         late = 1'b0;             // the output is behind
+    reg  [19:0] err = 20'd0;
+    reg  [2:0]  start_d = 3'd0;
+
     wire signed [21:0] diff_w = diff < 0 ? diff + $signed({2'b0, FRAME}) : diff;
-    wire [19:0] ahead = diff_w >= $signed({2'b0, FRAME}) ? 20'(diff_w - $signed({2'b0, FRAME}))
-                                                         : 20'(diff_w);    // 0 .. FRAME-1
-    wire        late = ahead > (FRAME >> 1);                               // the output is behind
-    wire [19:0] err = late ? FRAME - ahead : ahead;
+
+    always @(posedge clk) begin
+        start_d <= {start_d[1:0], src_start};
+        diff  <= $signed({2'b0, fcnt}) - $signed({2'b0, target})
+                 - ($signed({2'b0, period}) - $signed({2'b0, FRAME}));
+        ahead <= diff_w >= $signed({2'b0, FRAME}) ? 20'(diff_w - $signed({2'b0, FRAME}))
+                                                  : 20'(diff_w);
+        late  <= ahead > (FRAME >> 1);
+        err   <= ahead > (FRAME >> 1) ? FRAME - ahead : ahead;
+    end
+
     wire [2:0]  whole = err >= 20'd13680 ? 3'd4 : err >= 20'd10260 ? 3'd3 :  // lines in err
                         err >= 20'd6840 ? 3'd2 : err >= LINE ? 3'd1 : 3'd0;
     wire [2:0]  lines_now = whole > LINE_MAX ? LINE_MAX : whole;
@@ -175,7 +192,9 @@ module gg_crt #(
     wire [19:0] line_clk = mode_req == M_480I ? 20'd3413 : LINE;
     wire [9:0]  base_ticks = mode_req == M_240P ? 10'd262 : mode_req == M_480I ? 10'd525 : 10'd524;
     wire [9:0]  add_ticks = mode_req == M_240P ? {7'd0, corr_lines} : {6'd0, corr_lines, 1'b0};
-    wire [19:0] delta = corr_lines == 3'd0 ? corr_fine : 20'(corr_lines * line_clk);
+    reg  [19:0] delta = 20'd0;           // registered: a product and a sum in one clock is too long
+    reg         corr_rdy = 1'b0;         // delta belongs to the pending correction
+    always @(posedge clk) delta <= corr_lines == 3'd0 ? corr_fine : 20'(corr_lines * line_clk);
 
     always @(posedge clk) begin
         new_line <= 1'b0;
@@ -184,7 +203,9 @@ module gg_crt #(
         tcnt <= tcnt + 12'd1;
         nco  <= step_ev ? nco + {10'd0, ticks} - period : nco + {10'd0, ticks};
 
-        if (src_start && !corr_pend) begin
+        corr_rdy <= corr_pend && !frame_end;
+
+        if (start_d[2] && !corr_pend) begin
             corr_pend  <= 1'b1;
             corr_long  <= !late;
             corr_lines <= lines_now;
@@ -193,8 +214,8 @@ module gg_crt #(
 
         if (frame_end) begin
             tick <= 10'd0; tcnt <= 12'd0; fcnt <= 20'd0; nco <= 20'd0;
-            period     <= !corr_pend ? FRAME : corr_long ? FRAME + delta : FRAME - delta;
-            ticks      <= !corr_pend ? base_ticks :
+            period     <= !corr_rdy ? FRAME : corr_long ? FRAME + delta : FRAME - delta;
+            ticks      <= !corr_rdy ? base_ticks :
                           corr_long  ? base_ticks + add_ticks : base_ticks - add_ticks;
             corr_pend  <= 1'b0;
             size_q <= size; wide_q <= wide; smooth_q <= smooth;
