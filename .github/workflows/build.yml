@@ -95,3 +95,11 @@ jobs:
         run: |
           cat timing.txt
           { echo '```'; cat timing.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # Worst setup paths, readable from the job log without the reports artifact.
+          if ! grep -qx "TIMING OK" timing.txt; then
+            r=build_output/reports
+            for f in "$r"/sms_pocket.sta.paths_setup.rpt "$r"/sms_pocket.sta.paths_setup_current_0c.rpt; do
+              echo "== $f"
+              grep -m 90 -E '^; +-?[0-9]+\.[0-9]+ +;' "$f" | head -90 || true
+            done
+          fi
