@@ -24,6 +24,8 @@ With the [Analogizer adapter](https://github.com/RndMnkIII/Analogizer) (`Enable 
 default; set it to `Off` to play without the adapter):
 
 - **Analog video**: RGBS, RGsB, YPbPr (15 kHz), Y/C NTSC and PAL, and 31 kHz scandoubled VGA/YPbPr.
+  Y/C colour (NTSC or PAL) is the one chosen in `analogizer.bin`, whatever the TV System. With a
+  60 Hz picture (Game Gear, or TV System NTSC), Y/C PAL gives PAL60, which the TV must accept.
 - **SNAC controllers**: DB15, NES, SNES, PC Engine, PlayStation and **N64**.
 - **SEGA SNAC** menu: Master System pads and the **Light Phaser**, or Mega Drive 3/6-button pads.
 - **Game Gear picture size on a CRT** (GG core):

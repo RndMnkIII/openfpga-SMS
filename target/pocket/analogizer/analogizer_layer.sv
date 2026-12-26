@@ -218,9 +218,10 @@ wire [3:0] snac_cont_assignment;
 wire [3:0] analogizer_video_type;
 wire       pocket_blank_screen_vid;
 
-// SMS: PAL or NTSC colour follows the TV System setting of the core (alt_clk = PAL machine),
-// not the Y/C type written in analogizer.bin.
-wire       pal_flag = alt_clk;
+// SMS: PAL or NTSC colour is the Y/C type written in analogizer.bin (what the TV needs), not the
+// TV System setting of the core, which the Game Gear does not even have. alt_clk only picks the
+// subcarrier increment that matches the clock.
+wire       pal_flag = (analogizer_video_type == 4'h4);
 reg [39:0] chroma_phase_inc = 40'd0;
 always @(posedge clk_vid) chroma_phase_inc <= pal_flag ? (alt_clk ? PAL_PHASE_INC_ALT : PAL_PHASE_INC)
                                                          : (alt_clk ? NTSC_PHASE_INC_ALT : NTSC_PHASE_INC);

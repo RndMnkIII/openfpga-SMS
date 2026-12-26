@@ -1975,8 +1975,11 @@ module core_top (
   analogizer_layer #(
       .MASTER_CLK_FREQ  (53_693_175),
       .LINE_LENGTH      (300),
-      .NTSC_PHASE_INC   (40'd73_300_775_185),           // 3.579545 MHz at 53.693175 MHz
-      .PAL_PHASE_INC    (40'd91_625_970_704),           // 4.43361875 MHz at 53.203424 MHz
+      // Y/C subcarriers: NTSC or PAL colour, each with either clk_sys (ALT = PAL machine)
+      .NTSC_PHASE_INC    (40'd73_300_784_493),             // 3.579545 MHz at 53.693175 MHz
+      .PAL_PHASE_INC     (40'd90_790_223_688),             // 4.43361875 MHz at 53.693175 MHz
+      .NTSC_PHASE_INC_ALT(40'd73_975_536_789),             // 3.579545 MHz at 53.203424 MHz
+      .PAL_PHASE_INC_ALT (40'd91_625_970_704),             // 4.43361875 MHz at 53.203424 MHz
       .COLORBURST_RANGE ({7'd56, 10'd191, 10'd176}),    // start, NTSC end, PAL end
       .CONFIG_SLOT_ID   (16'd10),
       .CONFIG_ADDR      (ADDRESS_ANALOGIZER_CONFIG),
