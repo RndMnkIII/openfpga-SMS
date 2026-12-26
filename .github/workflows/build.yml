@@ -1,7 +1,7 @@
 name: Build
 
-# The single build path: called by pr.yml, or run manually to build a branch
-# and get install zips without opening a PR.
+# The single build path: called by pr.yml, run on every push to build the
+# bitstream and get install zips without opening a PR, or run manually.
 #
 # No concurrency block: as a called workflow it shares the caller's group, and
 # github.workflow resolves to the caller, so setting one here would let parent
@@ -14,8 +14,29 @@ on:
         description: Platform matrix built from pkg/pocket/Cores/*/core.json.
         value: ${{ jobs.build.outputs.matrix }}
   workflow_dispatch:
+  push:
+    branches:
+      - master
+      - 'analogizer*'
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
 
 jobs:
+  sim:
+    # Verilator test of the Game Gear CRT scaler. Skipped when called by pr.yml.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Install Verilator
+        run: sudo apt-get update -q && sudo apt-get install -y -q verilator
+      - name: Simulate gg_crt
+        run: sim/crt/run.sh
+
   build:
     runs-on: ubuntu-latest
     permissions:
@@ -56,15 +77,21 @@ jobs:
             pkg/pocket/Assets
 
       - name: Package build zips
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         run: |
           SAFE_BRANCH=$(printf '%s' "$GITHUB_REF_NAME" | sed 's#[^A-Za-z0-9._-]#-#g')
           scripts/package_release.sh "${{ steps.matrix.outputs.version }}" "$SAFE_BRANCH"
           echo "PACKAGE_BRANCH=${SAFE_BRANCH}" >> "$GITHUB_ENV"
 
       - name: Upload package zips
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: package-${{ env.PACKAGE_BRANCH }}
           path: openfpga-*_${{ env.PACKAGE_BRANCH }}_${{ steps.matrix.outputs.version }}.zip
+
+      - name: Show timing result
+        if: github.event_name != 'pull_request'
+        run: |
+          cat timing.txt
+          { echo '```'; cat timing.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

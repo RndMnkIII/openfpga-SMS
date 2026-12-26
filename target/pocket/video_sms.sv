@@ -42,6 +42,8 @@ module video_sms (
     input wire smode_M2,
     input wire smode_M3,
 
+    input wire blank,  // Analogizer "Pocket screen off" (quasi-static)
+
     // To Pocket scaler (clk_vid domain)
     output reg  [23:0] video_rgb,
     output reg         video_de,
@@ -90,7 +92,7 @@ module video_sms (
       vs_d <= vs_r;
 
       video_de <= ~(hbl_r | vbl_r);
-      if (~(hbl_r | vbl_r)) video_rgb <= {r8, g8, b8};
+      if (~(hbl_r | vbl_r)) video_rgb <= blank ? 24'd0 : {r8, g8, b8};
       else if (video_de)
         // first blanking cycle after DE falls: scaler slot select
         video_rgb <= {

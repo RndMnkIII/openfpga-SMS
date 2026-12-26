@@ -1,8 +1,11 @@
-# SMS for Analogue Pocket
+# SMS for Analogue Pocket with Analogizer
 
-[![Latest Release](https://img.shields.io/github/v/tag/drizzt/openfpga-SMS?label=latest)](https://github.com/drizzt/openfpga-SMS/releases/latest) [![Downloads](https://img.shields.io/github/downloads/drizzt/openfpga-SMS/total)](https://github.com/drizzt/openfpga-SMS/releases) [![Platform](https://img.shields.io/badge/platform-Analogue%20Pocket-blue)](https://openfpga-library.github.io/analogue-pocket/)
+Master System, Game Gear and SG-1000 cores (`RndMnkIII.SMS_Analogizer`, `RndMnkIII.GG_Analogizer`,
+`RndMnkIII.SG-1000_Analogizer`), maintained by [RndMnkIII](https://github.com/RndMnkIII). Based on
+[drizzt/openfpga-SMS](https://github.com/drizzt/openfpga-SMS) 1.6.1, drizzt's LLM assisted port of the
+[MiSTer SMS core](https://github.com/MiSTer-devel/SMS_MiSTer).
 
-LLM assisted port of [MiSTer SMS core](https://github.com/MiSTer-devel/SMS_MiSTer)
+**No game cartridge in the slot.** The cartridge port drives the Analogizer adapter.
 
 ## Features
 
@@ -15,9 +18,34 @@ LLM assisted port of [MiSTer SMS core](https://github.com/MiSTer-devel/SMS_MiSTe
 - **Game Gear link** — two-wire Gear-to-Gear serial link between two Pockets over the link port (enable per the **Game Gear Link** setting); link cable required
 - **Settings** — Region (US/EU / Japan), TV System (NTSC / PAL — SMS and SG-1000, see below), FM Sound, Sprites Per Line, Blank Border (BG color / black — blanks the VDP masked left column, SMS and SG-1000), Game Gear Resolution (standard 160×144 / extended full field), Mapper (override cartridge mapper auto-detection; Auto/Sega/Codemasters/Korean/Linear/Dahjee on SMS, Auto/Linear/Dahjee on SG-1000; auto-reboots the core to apply), Legacy Palette (SMS only: force the TMS9918 color table on the VDPs)
 
+## Analogizer support
+
+With the [Analogizer adapter](https://github.com/RndMnkIII/Analogizer) (`Enable Analogizer`, on by
+default; set it to `Off` to play without the adapter):
+
+- **Analog video**: RGBS, RGsB, YPbPr (15 kHz), Y/C NTSC and PAL, and 31 kHz scandoubled VGA/YPbPr.
+- **SNAC controllers**: DB15, NES, SNES, PC Engine, PlayStation and **N64**.
+- **SEGA SNAC** menu: Master System pads and the **Light Phaser**, or Mega Drive 3/6-button pads.
+- **Game Gear picture size on a CRT** (GG core):
+
+  | Setting | Values |
+  |---|---|
+  | CRT picture size | 240p 1x, **240p 1.5x** (default), 240p 5:3 full, 480i 3x, 480p 3x (YPbPr) |
+  | CRT shape | **Game Gear LCD (10:9)**, SMS pixels |
+  | CRT rows | **Sharp**, Smooth |
+
+  These apply when the Game Gear Resolution is Standard. With 31 kHz output the picture is always 3x.
+
+The video mode, controller type and player assignment are read from
+`Assets/analogizer/common/analogizer.bin`, made with
+[Analogizer Configurator](https://github.com/RndMnkIII/AnalogizerConfigurator) or Analogizer Toolbox.
+Controller drawings and wiring: [Analogizer.md](Analogizer.md).
+
+While the Analogizer is on, Select does not press the console Reset button.
+
 ## Currently Not Included
 
-Compared to MiSTer: light gun, paddle, SK-1100
+Compared to MiSTer: paddle, SK-1100
 keyboard / SC-3000, System E, Game Genie, multitap,
 external/copyrighted Sega BIOS file support.
 
@@ -26,11 +54,11 @@ included and runs in SMS mode, so BIOS-dependent carts such as Shadow Dancer boo
 correctly. It is controlled by the **BIOS** interact setting (Internal by
 default; set to Disable to skip the brief SEGA boot splash). The setting can also
 be overridden per game by placing a Presets file under
-`/Presets/drizzt.SMS/Interact/`. Game Gear and SG-1000 never use a boot ROM.
+`/Presets/RndMnkIII.SMS_Analogizer/Interact/`. Game Gear and SG-1000 never use a boot ROM.
 
 ## Three Cores, One Bitstream
 
-The `drizzt.SMS`, `drizzt.GG` and `drizzt.SG-1000` packages share the same
+The three packages share the same
 FPGA bitstream and Chip32 loader, and appear under **Master System**,
 **Game Gear** and **SG-1000** in the Pocket library. Each browses only its
 own platform folder:
@@ -73,7 +101,8 @@ mid-game. Game Gear has no such setting — no PAL Game Gear ever existed.
 ## Installation
 
 1. Download the latest release. Each system ships as its own zip
-   (`openfpga-SMS_*.zip`, `openfpga-GG_*.zip`, `openfpga-SG-1000_*.zip`) —
+   (`openfpga-SMS_Analogizer_*.zip`, `openfpga-GG_Analogizer_*.zip`,
+   `openfpga-SG-1000_Analogizer_*.zip`) —
    grab only the platform(s) you want. Each zip contains the `Cores/`,
    `Platforms/` and `Assets/` for that one system. (Installing via Pupdate
    likewise pulls just the platform you pick.)
@@ -88,6 +117,13 @@ Platform artwork is not bundled. If your SD card doesn't already have
 images for these platforms, grab them from
 [dyreschlock/pocket-platform-images](https://github.com/dyreschlock/pocket-platform-images)
 (or use Pupdate's image-pack option).
+
+## Continuous Integration
+
+Every push to `master` or an `analogizer*` branch runs `.github/workflows/build.yml`: it simulates the
+Game Gear CRT scaler (`sim/crt/run.sh`), compiles the bitstream with Quartus 21.1, reports the timing
+and uploads the three install zips as the `package-<branch>` artifact. The **Release** workflow (run
+by hand) bumps the version, builds, tags and publishes the zips as a GitHub release.
 
 ## Building from Source
 
@@ -177,12 +213,12 @@ Set these once, or the sync cannot run unattended. `upstream.yml` arms auto-merg
 with `--merge`, so the repo has to allow it and has to have something to wait on:
 
 ```sh
-gh api -X PATCH repos/drizzt/openfpga-SMS \
+gh api -X PATCH repos/RndMnkIII/openfpga-SMS \
   -F allow_auto_merge=true -F allow_merge_commit=true \
   -F allow_squash_merge=false -F allow_rebase_merge=false \
   -F delete_branch_on_merge=false
 
-gh api -X PUT repos/drizzt/openfpga-SMS/branches/master/protection \
+gh api -X PUT repos/RndMnkIII/openfpga-SMS/branches/master/protection \
   -F required_status_checks[strict]=false \
   -f 'required_status_checks[contexts][]=gate' \
   -F enforce_admins=false -F required_pull_request_reviews=null \
@@ -227,6 +263,7 @@ future sync will preserve.
 
 ## Credits
 
+- **[drizzt](https://github.com/drizzt/openfpga-SMS)** — the Analogue Pocket port this core is based on
 - **[SMS_MiSTer](https://github.com/MiSTer-devel/SMS_MiSTer)** — original
   MiSTer core, by its contributors; originally based on Ben's Papilio
   Master System core

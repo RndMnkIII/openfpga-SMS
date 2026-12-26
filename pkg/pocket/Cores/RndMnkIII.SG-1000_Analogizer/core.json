@@ -3,14 +3,15 @@
     "magic": "APF_VER_1",
     "metadata": {
       "platform_ids": [
-        "gg"
+        "sg1000",
+        "analogizer"
       ],
-      "shortname": "GG",
-      "description": "Sega Game Gear",
-      "author": "drizzt",
-      "url": "https://github.com/drizzt/openfpga-SMS",
-      "version": "1.6.1",
-      "date_release": "2026-09-05"
+      "shortname": "SG-1000_Analogizer",
+      "description": "Sega SG-1000",
+      "author": "RndMnkIII",
+      "url": "https://github.com/RndMnkIII/openfpga-SMS",
+      "version": "1.6.2",
+      "date_release": "2026-12-26"
     },
     "framework": {
       "target_product": "Analogue Pocket",
@@ -21,8 +22,8 @@
         "analog_output": false
       },
       "hardware": {
-        "link_port": true,
-        "cartridge_adapter": -1
+        "link_port": false,
+        "cartridge_adapter": 0
       },
       "chip32_vm": "loader.bin"
     },

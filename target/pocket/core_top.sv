@@ -234,21 +234,9 @@ module core_top (
   // bridge endianness
   assign bridge_endian_little    = 0;
 
-  // cart is unused, so set all level translators accordingly
-  // directions are 0:IN, 1:OUT
-  assign cart_tran_bank3         = 8'hzz;
-  assign cart_tran_bank3_dir     = 1'b0;
-  assign cart_tran_bank2         = 8'hzz;
-  assign cart_tran_bank2_dir     = 1'b0;
-  assign cart_tran_bank1         = 8'hzz;
-  assign cart_tran_bank1_dir     = 1'b0;
-  assign cart_tran_bank0         = 4'hf;
-  assign cart_tran_bank0_dir     = 1'b1;
-  assign cart_tran_pin30         = 1'b0;
-  assign cart_tran_pin30_dir     = 1'bz;
-  assign cart_pin30_pwroff_reset = 1'b0;
-  assign cart_tran_pin31         = 1'bz;
-  assign cart_tran_pin31_dir     = 1'b0;
+  // The cartridge port belongs to the Analogizer (video DAC + SNAC), driven by
+  // analogizer_layer in Section 13. Game cartridges are not supported.
+  localparam [7:0] ADDRESS_ANALOGIZER_CONFIG = 8'hF7;  // analogizer.bin data slot
 
   // Game Gear link (Gear-to-Gear) on the Pocket link port. Two-wire serial:
   //   SO = TxD (Port C bit 4), SI = RxD (Port C bit 5).
@@ -450,33 +438,59 @@ module core_top (
   reg ce_vdp;
   reg ce_pix;
   reg ce_sp;
+
+  // Native SEGA SNAC windows inside a pixel clock: cartridge bank 1 (video DAC
+  // data) is turned to input, the pad is sampled and the bank is turned back to
+  // output before the next DAC clock edge.
+  reg snac_ch1;  // bank1 -> input
+  reg snac_cap;  // sample the pad
+  reg snac_ch2;  // bank1 -> output
+
   always @(negedge clk_sys) begin
     reg [4:0] clkd;
 
-    ce_sp  <= clkd[0];
-    ce_vdp <= 0;  //div5
-    ce_pix <= 0;  //div10
-    ce_cpu <= 0;  //div15
-    clkd   <= clkd + 1'd1;
-    if (clkd == 29) begin
-      clkd   <= 0;
-      ce_vdp <= 1;
-      ce_pix <= 1;
-    end else if (clkd == 24) begin
-      ce_cpu <= 1;  //-- changed cpu phase to please VDPTEST HCounter test;
-      ce_vdp <= 1;
-    end else if (clkd == 19) begin
-      ce_vdp <= 1;
-      ce_pix <= 1;
-    end else if (clkd == 14) begin
-      ce_vdp <= 1;
-    end else if (clkd == 9) begin
-      ce_cpu <= 1;
-      ce_vdp <= 1;
-      ce_pix <= 1;
-    end else if (clkd == 4) begin
-      ce_vdp <= 1;
-    end
+    ce_sp    <= clkd[0];
+    ce_vdp   <= 0;  //div5
+    ce_pix   <= 0;  //div10
+    ce_cpu   <= 0;  //div15
+    snac_ch1 <= 0;
+    snac_cap <= 0;
+    snac_ch2 <= 0;
+    clkd     <= clkd + 1'd1;
+    case (clkd)
+      5'd0:  snac_ch1 <= 1;
+      5'd3:  snac_cap <= 1;
+      5'd4:  ce_vdp <= 1;
+      5'd5:  snac_ch2 <= 1;
+      5'd9: begin
+        ce_cpu <= 1;
+        ce_vdp <= 1;
+        ce_pix <= 1;
+      end
+      5'd10: snac_ch1 <= 1;
+      5'd14: begin
+        ce_vdp   <= 1;
+        snac_cap <= 1;
+      end
+      5'd15: snac_ch2 <= 1;
+      5'd19: begin
+        ce_vdp <= 1;
+        ce_pix <= 1;
+      end
+      5'd20: snac_ch1 <= 1;
+      5'd23: snac_cap <= 1;
+      5'd24: begin
+        ce_cpu <= 1;  //-- changed cpu phase to please VDPTEST HCounter test;
+        ce_vdp <= 1;
+      end
+      5'd25: snac_ch2 <= 1;
+      5'd29: begin
+        clkd   <= 0;
+        ce_vdp <= 1;
+        ce_pix <= 1;
+      end
+      default: ;
+    endcase
   end
 
 
@@ -653,6 +667,12 @@ module core_top (
   wire [31:0] save_read_bridge_data;
   wire [31:0] ss_bridge_rd_data;
 
+  // Analogizer menu bits (0xF2000000) and analogizer.bin readback
+  reg       ena_analogizer = 1;
+  reg       ena_sms_snac = 0;
+  reg       ena_gen_snac = 0;
+  wire [31:0] analogizer_bridge_rd_data;
+
   always @(*) begin
     casex (bridge_addr)
       32'h2xxxxxxx: begin
@@ -663,6 +683,12 @@ module core_top (
       end
       32'hF8xxxxxx: begin
         bridge_rd_data = cmd_bridge_rd_data;
+      end
+      32'hF2000000: begin
+        bridge_rd_data = {29'd0, ena_gen_snac, ena_sms_snac, ena_analogizer};
+      end
+      {ADDRESS_ANALOGIZER_CONFIG, 24'hxxxxxx}: begin
+        bridge_rd_data = analogizer_bridge_rd_data;
       end
       default: begin
         bridge_rd_data = 0;
@@ -683,7 +709,11 @@ module core_top (
   // 0x0000009C  link enable: 0=off, 1=on (Game Gear link, GG only)  [interact.json]
   // 0x000000A0  mapper select: 0=auto,1=Sega,2=Codemasters,3=Korean,4=linear,5=Dahjee; auto-resets [interact.json]
   // 0x000000A4  legacy palette: 0=SMS VDP colors, 1=TMS9918 colors (SMS only) [interact.json]
+  // 0x000000A8  GG CRT size: 0=1x,1=1.5x,2=5:3,3=480i,4=480p (Analogizer, GG only) [interact.json]
+  // 0x000000AC  GG CRT shape: 0=10:9 as the LCD, 1=SMS pixels    [interact.json]
+  // 0x000000B0  GG CRT rows: 0=sharp, 1=smooth                   [interact.json]
   // 0xF0000000  reset core action                          [interact.json]
+  // 0xF2000000  [0] Analogizer, [1] SMS/Light Phaser SNAC, [2] Genesis SNAC [interact.json]
 
   reg       downloading = 0;
   reg [1:0] mode = 0;
@@ -697,6 +727,9 @@ module core_top (
   reg       link_enable = 0;
   reg [2:0] mapper_sel = 0;
   reg       tms_palette = 0;
+  reg [2:0] gg_crt_size = 3'd1;
+  reg       gg_crt_wide = 0;
+  reg       gg_crt_smooth = 0;
 
   localparam [13:0] RESET_PULSE = 14'd8000;  // ~108 us at 74.25 MHz
   reg  [13:0] reset_counter = 0;
@@ -728,6 +761,10 @@ module core_top (
           reset_counter <= RESET_PULSE;
         end
         32'h000000A4: tms_palette <= bridge_wr_data[0];
+        32'h000000A8: gg_crt_size <= bridge_wr_data[2:0];
+        32'h000000AC: gg_crt_wide <= bridge_wr_data[0];
+        32'h000000B0: gg_crt_smooth <= bridge_wr_data[0];
+        32'hF2000000: {ena_gen_snac, ena_sms_snac, ena_analogizer} <= bridge_wr_data[2:0];
         32'hF0000000: reset_counter <= RESET_PULSE;
       endcase
     end
@@ -789,6 +826,26 @@ module core_top (
       },
       clk_sys
   );
+
+  wire [2:0] gg_crt_size_s;
+  wire       gg_crt_wide_s;
+  wire       gg_crt_smooth_s;
+  wire       ena_analogizer_s;
+  wire       ena_sms_snac_s;
+  wire       ena_gen_snac_s;
+  synch_3 #(
+      .WIDTH(8)
+  ) analogizer_settings_sync (
+      {gg_crt_size, gg_crt_wide, gg_crt_smooth, ena_gen_snac, ena_sms_snac, ena_analogizer},
+      {gg_crt_size_s, gg_crt_wide_s, gg_crt_smooth_s, ena_gen_snac_s, ena_sms_snac_s, ena_analogizer_s},
+      clk_sys
+  );
+
+  // Native SEGA controller on SNAC; Genesis wins if both are selected.
+  wire       ana_active;                         // Analogizer running (Section 13)
+  wire       gen_mode = ana_active & ena_gen_snac_s;
+  wire       sms_mode = ana_active & ena_sms_snac_s & ~ena_gen_snac_s;
+  wire       sega_en = gen_mode | sms_mode;
 
   // Configured-pal status (clk_74a -> clk_sys) for the deterministic-reboot reset.
   // pal_r and the in-flight term are fed straight into synch_3 (which registers
@@ -884,6 +941,8 @@ module core_top (
   // Phase-aligned release: re-arm whenever the core is not otherwise ready, then
   // drop only at frame top. Bounded by one frame (~16-20 ms).
   reg phase_hold = 1'b1;
+  wire [ 8:0] vx;
+  wire [ 8:0] vy;
   always @(posedge clk_sys) begin
     if (core_hold | ram_clr_run) phase_hold <= 1'b1;
     else if (vx == 9'd0 && vy == 9'd0) phase_hold <= 1'b0;
@@ -1302,6 +1361,19 @@ module core_top (
   );
 
 
+  // Raster position, syncs and audio from Section 10
+  wire [11:0] color;
+  wire        mask_column;
+  wire smode_M1, smode_M2, smode_M3, smode_M4;
+  wire [ 7:0] vcounter_cpu;
+  wire HS, VS, HBlank, VBlank;
+  wire [15:0] audio_l, audio_r;
+
+  // Pocket controller words after the SNAC mix (Section 13)
+  wire [31:0] cont1_key_ana;
+  wire [31:0] cont2_key_ana;
+  wire [ 1:0] pad_assign;  // analogizer.bin player assignment
+
   // ============================================================
   // Section 9: Input Mapping
   //   Pocket pad → SMS joypad (system inputs are active-low)
@@ -1314,14 +1386,14 @@ module core_top (
   synch_3 #(
       .WIDTH(32)
   ) cont1_sync (
-      cont1_key,
+      cont1_key_ana,
       cont1_key_s,
       clk_sys
   );
   synch_3 #(
       .WIDTH(32)
   ) cont2_sync (
-      cont2_key,
+      cont2_key_ana,
       cont2_key_s,
       clk_sys
   );
@@ -1345,21 +1417,128 @@ module core_top (
   wire        p2_sel = cont2_key_s[14];
 
   wire        pause_n = ~(p1_start | p2_start);  // active low at system
-  wire        soft_reset_btn = p1_sel | p2_sel;  // SMS console RESET button
+  // The console RESET button is left out while the Analogizer is running, as in
+  // the previous Analogizer version of this core.
+  wire        soft_reset_btn = ~ana_active & (p1_sel | p2_sel);
+
+  // ============================================================
+  // Section 9b: native SEGA controllers and Light Phaser on SNAC
+  // ============================================================
+
+  reg  sms_up_state = 1, sms_down_state = 1, sms_left_state = 1, sms_right_state = 1;
+  reg  sms_btn1_state = 1, sms_btn2_state = 1, sms_lightgun_state = 1;
+  reg  sms_bank1_dir = 1;  // bank1 carries video: output unless sampling
+  reg  sms_capturing = 0;
+  reg  old_hs = 0;
+
+  always @(posedge clk_sys) begin
+    if (ce_pix) begin
+      old_hs <= HS;
+      // TH (Light Phaser) is always an input, sampled every pixel
+      sms_lightgun_state <= sms_mode ? cart_tran_bank0[7] : 1'b1;
+    end
+    // The pad is sampled twice a frame (~100-120 Hz)
+    if (!sms_mode) begin
+      sms_bank1_dir <= 1'b1;
+      sms_capturing <= 1'b0;
+    end else if ((vy == 9'd40) || (vy == 9'd160)) begin
+      if (HS & !old_hs) sms_capturing <= 1'b1;
+
+      if (sms_capturing) begin
+        if (snac_ch1) begin
+          sms_bank1_dir <= 1'b0;
+        end else if (snac_cap) begin
+          //                                      DB9 pin, SNAC pin, Pocket pin
+          sms_down_state  <= cart_tran_bank1[7];  // 1  D-     bank1[7]
+          sms_up_state    <= cart_tran_bank1[6];  // 2  D+     bank1[6]
+          sms_left_state  <= cart_tran_pin30;     // 3  RX-    pin30
+          sms_right_state <= cart_tran_bank0[6];  // 4  GND_D  bank0[6]
+          sms_btn1_state  <= cart_tran_pin31;     // 6  TX-    pin31
+          sms_btn2_state  <= cart_tran_bank0[5];  // 9  TX+    bank0[5]
+        end else if (snac_ch2) begin
+          sms_bank1_dir <= 1'b1;
+          sms_capturing <= 1'b0;
+        end
+      end
+    end
+  end
+
+  wire start_pulse;
+
+  start_combo #(
+      .CLK_FREQ_HZ(53_693_175)
+  ) start_as_btn1_plus_btn2 (
+      .clk         (clk_sys),
+      .rst_n       (~reset_active),
+      .btn1_raw    (sms_mode & ~sms_btn1_state),
+      .btn2_raw    (sms_mode & ~sms_btn2_state),
+      .start_pulse (start_pulse),
+      .combo_active()
+  );
+
+  // SEGA Genesis / Mega Drive 3 and 6 button pads (needs the Genesis harness:
+  // RX+ and TX- crossed, so SEL goes out on pin31 and TL comes in on bank0[7]).
+  wire gen_sel, gen_bank1_dir;
+  wire gen_up_n, gen_down_n, gen_left_n, gen_right_n;
+  wire gen_a_n, gen_b_n, gen_c_n, gen_start_n;
+  wire gen_x_n, gen_y_n, gen_z_n, gen_mode_n;
+  wire gen_six_button;
+
+  genesis_snac_reader #(
+      .SAMPLE_LINE1(9'd40),
+      .SAMPLE_LINE2(9'd160)
+  ) gen_pad (
+      .clk       (clk_sys),
+      .rst       (reset_active),
+      .ena       (gen_mode),
+      .ce_pix    (ce_pix),
+      .HS        (HS),
+      .vy        (vy),
+      .snac_ch1  (snac_ch1),
+      .snac_cap  (snac_cap),
+      .snac_ch2  (snac_ch2),
+      .bank1_in  (cart_tran_bank1),
+      .pin30_in  (cart_tran_pin30),
+      .bank0_7_in(cart_tran_bank0[7]),
+      .bank0_6_in(cart_tran_bank0[6]),
+      .bank0_5_in(cart_tran_bank0[5]),
+      .sel       (gen_sel),
+      .bank1_dir (gen_bank1_dir),
+      .up_n      (gen_up_n),
+      .down_n    (gen_down_n),
+      .left_n    (gen_left_n),
+      .right_n   (gen_right_n),
+      .a_n       (gen_a_n),
+      .b_n       (gen_b_n),
+      .c_n       (gen_c_n),
+      .start_n   (gen_start_n),
+      .x_n       (gen_x_n),
+      .y_n       (gen_y_n),
+      .z_n       (gen_z_n),
+      .mode_n    (gen_mode_n),
+      .six_button(gen_six_button)
+  );
+
+
+  // ---- Native SEGA controllers (read above) ----
+  wire        sega_to_p2 = sega_en & pad_assign[0];
+  wire        sega_to_p1 = sega_en & ~pad_assign[0];
+
+  wire        sega_up_n = gen_mode ? gen_up_n : sms_up_state;
+  wire        sega_down_n = gen_mode ? gen_down_n : sms_down_state;
+  wire        sega_left_n = gen_mode ? gen_left_n : sms_left_state;
+  wire        sega_right_n = gen_mode ? gen_right_n : sms_right_state;
+  // Genesis pad: A, B or Y -> button 1; C or Z -> button 2
+  wire        sega_b1_n = gen_mode ? (gen_a_n & gen_b_n & gen_y_n) : sms_btn1_state;
+  wire        sega_b2_n = gen_mode ? (gen_c_n & gen_z_n) : sms_btn2_state;
+  wire        sega_th = sms_mode ? sms_lightgun_state : 1'b1;
+  // Start of a Genesis pad, or buttons 1+2 held on an SMS pad -> Pause / Start
+  wire        sega_pause = (gen_mode & ~gen_start_n) | (sms_mode & start_pulse);
 
 
   // ============================================================
   // Section 10: SMS System + Video Timing
   // ============================================================
-
-  wire [ 8:0] vx;
-  wire [ 8:0] vy;
-  wire [11:0] color;
-  wire        mask_column;
-  wire smode_M1, smode_M2, smode_M3, smode_M4;
-  wire [ 7:0] vcounter_cpu;
-  wire HS, VS, HBlank, VBlank;
-  wire [15:0] audio_l, audio_r;
 
   // ss_freeze plus gated ce's, as MiSTer SMS.sv. ce gating alone is not enough:
   // system.vhd guards write enables and mapper registers on ss_freeze directly.
@@ -1400,29 +1579,29 @@ module core_top (
       .rom_a (ram_addr),
       .rom_do(ram_dout),
 
-      .j1_up   (~p1_up),
-      .j1_down (~p1_down),
-      .j1_left (~p1_left),
-      .j1_right(~p1_right),
-      .j1_tl   (~p1_b1),
-      .j1_tr   (~p1_b2),
-      .j1_th   (1'b1),
+      .j1_up   (sega_to_p1 ? sega_up_n : ~p1_up),
+      .j1_down (sega_to_p1 ? sega_down_n : ~p1_down),
+      .j1_left (sega_to_p1 ? sega_left_n : ~p1_left),
+      .j1_right(sega_to_p1 ? sega_right_n : ~p1_right),
+      .j1_tl   (sega_to_p1 ? sega_b1_n : ~p1_b1),
+      .j1_tr   (sega_to_p1 ? sega_b2_n : ~p1_b2),
+      .j1_th   (sega_to_p1 ? sega_th : 1'b1),
       .j1_start(1'b0),
       .j1_coin (1'b0),
       .j1_a3   (1'b0),
 
-      .j2_up   (~p2_up),
-      .j2_down (~p2_down),
-      .j2_left (~p2_left),
-      .j2_right(~p2_right),
-      .j2_tl   (~p2_b1),
-      .j2_tr   (~p2_b2),
-      .j2_th   (1'b1),
+      .j2_up   (sega_to_p2 ? sega_up_n : ~p2_up),
+      .j2_down (sega_to_p2 ? sega_down_n : ~p2_down),
+      .j2_left (sega_to_p2 ? sega_left_n : ~p2_left),
+      .j2_right(sega_to_p2 ? sega_right_n : ~p2_right),
+      .j2_tl   (sega_to_p2 ? sega_b1_n : ~p2_b1),
+      .j2_tr   (sega_to_p2 ? sega_b2_n : ~p2_b2),
+      .j2_th   (sega_to_p2 ? sega_th : 1'b1),
       .j2_start(1'b0),
       .j2_coin (1'b0),
       .j2_a3   (1'b0),
 
-      .pause     (pause_n),
+      .pause     (pause_n & ~sega_pause),
       .soft_reset(soft_reset_btn),
 
       .E0Type(2'b00),
@@ -1700,6 +1879,7 @@ module core_top (
   // rest of the core uses: the output registers should blank while the PAL
   // reconfig relocks, since clk_vid is glitching then, and they must not stay
   // blanked for the whole held reboot afterwards.
+  wire        pocket_blank;  // driven by the Analogizer layer (Section 13)
   video_sms video_out (
       .clk_sys(clk_sys),
       .clk_vid(clk_vid),
@@ -1715,6 +1895,8 @@ module core_top (
       .smode_M1(smode_M1),
       .smode_M2(smode_M2),
       .smode_M3(smode_M3),
+
+      .blank     (pocket_blank),
 
       .video_rgb (video_rgb),
       .video_de  (video_de),
@@ -1752,6 +1934,154 @@ module core_top (
       .audio_mclk(audio_mclk),
       .audio_lrck(audio_lrck),
       .audio_dac (audio_dac)
+  );
+
+
+  // ============================================================
+  // Section 13: Analogizer (cartridge port: analog video + SNAC)
+  //   Settings come from Assets/analogizer/common/analogizer.bin.
+  // ============================================================
+
+  wire [ 3:0] ana_video_type;
+
+  // video.vhd syncs, as composite-friendly pulses
+  reg HSync, VSync;
+  always @(posedge clk_sys) begin
+    HSync <= HS;
+    if (~HSync & HS) VSync <= VS;
+  end
+
+  // Enlarged Game Gear picture, with its own video timing
+  wire [23:0] ggc_rgb;
+  wire        ggc_hs, ggc_vs, ggc_cs, ggc_de;
+
+  gg_crt gg_crt_inst (
+      .clk       (clk_sys),
+      .ce_w      (ce_pix),
+      .color_w   (color),
+      .hbl_w     (HBlank),
+      .vbl_w     (VBlank),
+      .size      (gg_crt_size_s),
+      .wide      (gg_crt_wide_s),
+      .smooth    (gg_crt_smooth_s),
+      .video_type(ana_video_type),
+      .out_rgb   (ggc_rgb),
+      .out_hs    (ggc_hs),
+      .out_vs    (ggc_vs),
+      .out_cs    (ggc_cs),
+      .out_de    (ggc_de)
+  );
+
+  analogizer_layer #(
+      .MASTER_CLK_FREQ  (53_693_175),
+      .LINE_LENGTH      (300),
+      .NTSC_PHASE_INC   (40'd73_300_775_185),           // 3.579545 MHz at 53.693175 MHz
+      .PAL_PHASE_INC    (40'd91_625_970_704),           // 4.43361875 MHz at 53.203424 MHz
+      .COLORBURST_RANGE ({7'd56, 10'd191, 10'd176}),    // start, NTSC end, PAL end
+      .CONFIG_SLOT_ID   (16'd10),
+      .CONFIG_ADDR      (ADDRESS_ANALOGIZER_CONFIG),
+      .N64_PADS         (2)
+  ) analogizer (
+      .clk_74a   (clk_74a),
+      .reset_n   (reset_n),
+      .pll_locked(pll_ever_locked),                     // stays up across NTSC/PAL reconfig
+
+      .bridge_endian_little(bridge_endian_little),
+      .bridge_addr         (bridge_addr),
+      .bridge_rd           (bridge_rd),
+      .bridge_wr           (bridge_wr),
+      .bridge_wr_data      (bridge_wr_data),
+      .bridge_rd_hit       (),
+      .bridge_rd_data      (analogizer_bridge_rd_data),
+
+      .slot_req     (1'b0),
+      .slot_id      (16'd0),
+      .core_slot_req(),
+      .core_slot_ack(1'b0),
+      .core_slot_ok (1'b0),
+      .slot_ack     (),
+      .slot_ok      (),
+
+      .cont1_key_in (cont1_key),
+      .cont2_key_in (cont2_key),
+      .cont1_key_out(cont1_key_ana),
+      .cont2_key_out(cont2_key_ana),
+      .cont1_joy_in (cont1_joy),
+      .cont2_joy_in (cont2_joy),
+      .cont1_joy_out(),
+      .cont2_joy_out(),
+      .stick_analog (1'b0),
+      .vib          (1'b0),
+      .snac_p3_key  (),
+      .snac_p4_key  (),
+
+      .clk_vid(clk_sys),
+      .ce_pix (ce_pix),
+      .r      ({2{color[3:0]}}),
+      .g      ({2{color[7:4]}}),
+      .b      ({2{color[11:8]}}),
+      .hs     (HSync),
+      .vs     (VSync),
+      .hblank (HBlank),
+      .vblank (VBlank),
+
+      .pocket_blank_screen(pocket_blank),
+
+      .alt_clk       (pal_machine),
+      .ena           (ena_analogizer_s),
+      .sega_en       (sega_en),
+      .sega_bank1_dir(gen_mode ? gen_bank1_dir : sms_bank1_dir),
+      .sega_pin31_dir(gen_mode),
+      .sega_pin31_out(gen_sel),
+      .ana_active    (ana_active),
+      .pad_assign    (pad_assign),
+
+      // Game Gear at standard resolution: show the enlarged picture
+      .video_type(ana_video_type),
+      .rot_sel   (ggres),
+      .rot_ce    (1'b1),
+      .rot_rgb   (ggc_rgb),
+      .rot_hs    (ggc_hs),
+      .rot_vs    (ggc_vs),
+      .rot_cs    (ggc_cs),
+      .rot_de    (ggc_de),
+
+      .kbd_ena     (),
+      .kbd_code_new(),
+      .kbd_code    (),
+
+      .assign_ovr_en(1'b0),
+      .assign_ovr   (2'd0),
+
+      .gun_game    (1'b0),
+      .gun_cal_btn (1'b0),
+      .gun_adj_btn (5'd0),
+      .gun_active  (),
+      .gun_aim_x   (),
+      .gun_aim_y   (),
+      .gun_fire    (),
+      .gun_bomb    (),
+      .gun_coin    (),
+      .gun_two     (),
+      .gun_aim2_x  (),
+      .gun_aim2_y  (),
+      .gun_fire2   (),
+      .gun_bomb2   (),
+      .gun_sync_low(),
+
+      .cart_tran_bank2        (cart_tran_bank2),
+      .cart_tran_bank2_dir    (cart_tran_bank2_dir),
+      .cart_tran_bank3        (cart_tran_bank3),
+      .cart_tran_bank3_dir    (cart_tran_bank3_dir),
+      .cart_tran_bank1        (cart_tran_bank1),
+      .cart_tran_bank1_dir    (cart_tran_bank1_dir),
+      .cart_tran_bank0        (cart_tran_bank0),
+      .cart_tran_bank0_dir    (cart_tran_bank0_dir),
+      .cart_tran_pin30        (cart_tran_pin30),
+      .cart_tran_pin30_dir    (cart_tran_pin30_dir),
+      .cart_pin30_pwroff_reset(cart_pin30_pwroff_reset),
+      .cart_tran_pin31        (cart_tran_pin31),
+      .cart_tran_pin31_dir    (cart_tran_pin31_dir)
   );
 
 endmodule

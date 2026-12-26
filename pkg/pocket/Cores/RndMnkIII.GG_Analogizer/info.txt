@@ -1,0 +1,6 @@
+Sega Master System / Game Gear / SG-1000 for Analogue Pocket.
+Port by drizzt, Analogizer support by RndMnkIII.
+Original core SMS_MiSTer by various contributors.
+Do not insert a game cartridge.
+Report bugs to RndMnkIII/openfpga-SMS, not to the MiSTer repo.
+Licensed under GPLv3.

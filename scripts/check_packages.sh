@@ -45,7 +45,8 @@ done
 #   25 FM Sound, 45 BIOS, 55 Legacy Palette: SMS only
 #   35 TV System / GG Resolution and 40 Blank Border / Game Gear Link: reused on GG
 #   50 Mapper: SMS and SG-1000 only
-intentional_ids='[25,35,40,45,50,55]'
+#   60 CRT picture size, 61 CRT shape, 62 CRT rows: GG only (Analogizer)
+intentional_ids='[25,35,40,45,50,55,60,61,62]'
 interact_hash() {
   jq -S --argjson skip "$intentional_ids" \
     '[.interact.variables[] | select(.id as $i | ($skip | index($i)) == null)]' "$1" \

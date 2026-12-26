@@ -3,7 +3,8 @@
 #   infix lands before the version: openfpga-<shortname>_<infix>_<version>.zip
 #
 # One zip per platform core, each holding only that platform's Cores/<pkg>/,
-# Platforms/<id>.json and Assets/<id>/. Pupdate maps each core to the single
+# Platforms/<id>.json and Assets/<id>/ (plus Assets/analogizer/, the folder for
+# analogizer.bin). Pupdate maps each core to the single
 # zip it was found in, so a combined zip would drop every Cores/ folder on the
 # SD card when one platform is installed. Prints the zip names on stdout.
 set -euo pipefail
@@ -41,7 +42,7 @@ for core_json in "$PROJECT_DIR"/pkg/pocket/Cores/*/core.json; do
   # -x '*/.gitkeep' drops the empty-dir marker but keeps Assets/<id>/common/.
   ( cd "$PROJECT_DIR/pkg/pocket" && \
     zip -r "$zip_path" \
-      "Cores/${pkgdir}" "Platforms/${pid}.json" "Assets/${pid}" \
+      "Cores/${pkgdir}" "Platforms/${pid}.json" "Assets/${pid}" "Assets/analogizer" \
       -x '*/.gitkeep' ) >&2
 
   echo "$zip_name"

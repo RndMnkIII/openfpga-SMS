@@ -3,14 +3,15 @@
     "magic": "APF_VER_1",
     "metadata": {
       "platform_ids": [
-        "sg1000"
+        "sms",
+        "analogizer"
       ],
-      "shortname": "SG-1000",
-      "description": "Sega SG-1000",
-      "author": "drizzt",
-      "url": "https://github.com/drizzt/openfpga-SMS",
-      "version": "1.6.1",
-      "date_release": "2026-09-05"
+      "shortname": "SMS_Analogizer",
+      "description": "Sega Master System",
+      "author": "RndMnkIII",
+      "url": "https://github.com/RndMnkIII/openfpga-SMS",
+      "version": "1.6.2",
+      "date_release": "2026-12-26"
     },
     "framework": {
       "target_product": "Analogue Pocket",
@@ -22,7 +23,7 @@
       },
       "hardware": {
         "link_port": false,
-        "cartridge_adapter": -1
+        "cartridge_adapter": 0
       },
       "chip32_vm": "loader.bin"
     },

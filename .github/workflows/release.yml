@@ -65,7 +65,7 @@ jobs:
           # Admin PAT: bypasses the required "gate" check on the default branch
           # (gate runs only on pull_request, so a default GITHUB_TOKEN push is
           # rejected).
-          token: ${{ secrets.CUSTOM_GH_TOKEN }}
+          token: ${{ secrets.CUSTOM_GH_TOKEN || github.token }}
 
       # Before the build, so the packaged core.json carries the new version.
       - name: Bump version
